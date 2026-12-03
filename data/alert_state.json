@@ -40,7 +40,7 @@
   "rsi": false
  },
  "ASML": {
-  "oferta": true,
+  "oferta": false,
   "wma": false,
   "rsi": false
  },
