@@ -5,14 +5,14 @@
   "rsi": false
  },
  "GOOGL": {
-  "oferta": false,
+  "oferta": true,
   "wma": false,
   "rsi": false
  },
  "MSFT": {
   "oferta": true,
   "wma": false,
-  "rsi": false
+  "rsi": true
  },
  "AAPL": {
   "oferta": false,
@@ -40,7 +40,7 @@
   "rsi": false
  },
  "ASML": {
-  "oferta": false,
+  "oferta": true,
   "wma": false,
   "rsi": false
  },
