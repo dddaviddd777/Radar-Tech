@@ -1,7 +1,7 @@
 {
  "NVDA": {
   "oferta": true,
-  "wma": false,
+  "wma": true,
   "rsi": false
  },
  "GOOGL": {
@@ -12,7 +12,7 @@
  "MSFT": {
   "oferta": true,
   "wma": false,
-  "rsi": true
+  "rsi": false
  },
  "AAPL": {
   "oferta": false,
@@ -40,7 +40,7 @@
   "rsi": false
  },
  "ASML": {
-  "oferta": true,
+  "oferta": false,
   "wma": false,
   "rsi": false
  },
