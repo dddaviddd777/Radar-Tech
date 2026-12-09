@@ -10,7 +10,7 @@
   "rsi": false
  },
  "MSFT": {
-  "oferta": true,
+  "oferta": false,
   "wma": false,
   "rsi": false
  },
@@ -40,7 +40,7 @@
   "rsi": false
  },
  "ASML": {
-  "oferta": false,
+  "oferta": true,
   "wma": false,
   "rsi": false
  },
