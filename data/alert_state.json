@@ -35,7 +35,7 @@
   "rsi": false
  },
  "TSM": {
-  "oferta": true,
+  "oferta": false,
   "wma": false,
   "rsi": false
  },
