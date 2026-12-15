@@ -11,8 +11,8 @@
  },
  "MSFT": {
   "oferta": true,
-  "wma": false,
-  "rsi": false
+  "wma": true,
+  "rsi": true
  },
  "AAPL": {
   "oferta": false,
@@ -35,7 +35,7 @@
   "rsi": false
  },
  "TSM": {
-  "oferta": false,
+  "oferta": true,
   "wma": false,
   "rsi": false
  },
