@@ -4,7 +4,7 @@ name: Actualitzar dades i publicar
 
 on:
   schedule:
-    - cron: "37 22 * * 1-5"   # 22:37 UTC: 23:37 a Espanya a l'hivern, 00:37 a l'estiu
+    - cron: "37 20,21,23 * * 1-5"   # comprovació i reintents després del tancament
   workflow_dispatch:           # botó "Run workflow" per executar-lo a mà
   push:
     branches: [main]
@@ -39,7 +39,11 @@ jobs:
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           DASHBOARD_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
-        run: python scripts/update.py
+        run: |
+          python -m py_compile scripts/update.py
+          node tests/market.mjs
+          python scripts/update.py
+          node scripts/collect.mjs
 
       - name: Desar les dades al repositori
         run: |

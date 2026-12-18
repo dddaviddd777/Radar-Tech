@@ -89,20 +89,7 @@ def fetch_yahoo(ticker: str) -> pd.Series:
     return s
 
 
-MARKET_CLOSED_AFTER = (16, 20)  # hora de Nova York a partir de la qual el tancament és definitiu
-
-
-def drop_unfinished_day(s: pd.Series) -> pd.Series:
-    """Si Wall Street encara no ha tancat avui, treu la barra d'avui (és un preu provisional)."""
-    now_ny = pd.Timestamp.now(tz="America/New_York")
-    if (len(s) and s.index[-1] == now_ny.normalize().tz_localize(None)
-            and (now_ny.hour, now_ny.minute) < MARKET_CLOSED_AFTER):
-        print(f"     (mercat obert: s'ignora el preu provisional d'avui, {s.iloc[-1]:.2f})")
-        return s.iloc[:-1]
-    return s
-
-
-def fetch(ticker: str) -> pd.Series:
+def fetch(ticker: str, expected: str) -> pd.Series:
     # Només Yahoo: Stooq, l'antiga font de reserva, ara bloqueja les descàrregues
     # automàtiques. Si Yahoo falla tots els intents, es conserva l'últim valor bo.
     errors = []
@@ -111,10 +98,20 @@ def fetch(ticker: str) -> pd.Series:
             s = fetch_yahoo(ticker)
             if len(s) < 300:
                 raise ValueError(f"massa poques dades ({len(s)})")
-            return drop_unfinished_day(s.sort_index())
+            s = s.sort_index().loc[:expected]
+            if s.empty or s.index[-1].strftime("%Y-%m-%d") != expected:
+                # A vegades Yahoo triga a completar la consulta de deu anys.
+                import yfinance as yf
+                recent = yf.Ticker(ticker).history(period="5d", interval="1d", auto_adjust=True)["Close"].dropna()
+                recent.index = recent.index.tz_localize(None).normalize()
+                if expected not in recent.index:
+                    raise ValueError(f"Falta el tancament de {expected}")
+                s = recent.combine_first(s).sort_index().loc[:expected]
+            return s
         except Exception as e:  # noqa: BLE001
             errors.append(str(e))
-            time.sleep(3 + attempt * 5)
+            if attempt < 3:
+                time.sleep(2 + attempt)
     raise RuntimeError(f"{ticker}: " + " | ".join(errors[-2:]))
 
 
@@ -373,7 +370,7 @@ def describe(row: dict, new: list) -> str:
         parts.append(f"{where} de la 200 WMA ({row['distWma']:+.1f}%)")
     if "rsi" in new:
         parts.append(f"RSI {row['rsi']:.0f} (sobrevenda)")
-    return (f"{row['t']} · {row['price']:.2f} $ · " + ", ".join(parts)
+    return (f"Tancament {row['date']} · {row['t']} · {row['price']:.2f} $ · " + ", ".join(parts)
             + f" · −{row['drawdown']:.1f}% des del màxim")
 
 
@@ -424,10 +421,22 @@ def run_alerts(rows: list, demo: bool):
 
 # ---------------------------------------------------------------- principal
 
+def market_clock():
+    import exchange_calendars as xc
+    cal = xc.get_calendar("XNYS")
+    now = pd.Timestamp.now(tz="UTC")
+    day = now.tz_localize(None).normalize()
+    sessions = cal.sessions_in_range(day - pd.Timedelta(days=20), day + pd.Timedelta(days=60))
+    times = {s.strftime("%Y-%m-%d"): int(cal.session_close(s).timestamp()*1000) for s in sessions}
+    expected = max(d for d, end in times.items() if end + 1200000 <= now.timestamp()*1000)
+    return times, expected
+
+
 def main():
     demo = "--demo" in sys.argv
     DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
 
+    sessions, expected = ({}, None) if demo else market_clock()
     previous = {}
     if DATA_FILE.exists():
         try:
@@ -446,7 +455,13 @@ def main():
     rows, failed, fund_failed = [], [], []
     for t in TICKERS:
         try:
-            close = fake_series(t) if demo else fetch(t)
+            close = fake_series(t) if demo else fetch(t, expected)
+            if not demo:
+                close = close.loc[:expected]
+                last = close.index[-1].strftime("%Y-%m-%d")
+                prior = previous.get(t, {}).get("date", "")
+                if last != expected or last < prior or not (0 < close.iloc[-1] < np.inf):
+                    raise ValueError(f"{t}: rebut {last}, cal {expected}")
             try:
                 fund = fake_fundamentals(t, close) if demo else fetch_fundamentals(t)
             except Exception as e:  # noqa: BLE001
@@ -477,7 +492,7 @@ def main():
 
     out = {
         "updated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "demo": demo,
+        "demo": demo, "sessions": sessions, "expected": expected,
         "failed": failed,
         "fundFailed": fund_failed,
         "thresholds": {"offer": SCORE_OFFER, "watch": SCORE_WATCH,
@@ -491,10 +506,11 @@ def main():
     print(f"Desat {DATA_FILE} ({DATA_FILE.stat().st_size // 1024} KB)")
 
     fresh_rows = [r for r in rows if not r.get("stale")]
-    run_alerts(fresh_rows, demo)
+    if not demo and fresh_rows and datetime.now(timezone.utc).timestamp()*1000 - sessions[expected] < 16*3600000:
+        run_alerts([r for r in fresh_rows if r["date"] == expected], False)
 
     if len(failed) == len(TICKERS):
-        sys.exit(1)
+        print("::warning::Cap tancament recent. Es conserven les dades anteriors.")
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="quotes-api" content="">
 <title>Radar Tech</title>
 <meta name="description" content="Seguiment diari de grans tecnològiques: mitjana de 200 setmanes, RSI, caiguda des del màxim i puntuació d'oferta.">
 <meta name="theme-color" content="#121211">
@@ -184,6 +185,11 @@ tbody tr:last-child td { border-bottom: 0; }
   th { white-space: normal; }
   .nm { max-width: 92px; overflow: hidden; text-overflow: ellipsis; }
 }
+#quoteInfo {font-size:13px;line-height:1.75;color:var(--text-2);margin:12px 0}
+.stamp {display:block;font:11px/1.6 "IBM Plex Sans",sans-serif;color:var(--text-2)}
+[data-q="Recent"]{color:var(--good)}
+[data-q="Amb retard"]{color:var(--warn)}
+[data-q="Desactualitzada"]{color:var(--bad,#db6255)}
 </style>
 </head>
 <body>
@@ -196,7 +202,7 @@ tbody tr:last-child td { border-bottom: 0; }
       </h1>
       <div class="sub">Grans tecnològiques: quan cotitzen barates respecte al seu propi historial</div>
     </div>
-    <div class="meta"><span id="updated">Carregant…</span> <span id="demo"></span><button class="theme-btn" id="themeBtn" type="button">◐ Tema</button></div>
+    <div class="meta"><span id="updated">Carregant…</span> <span id="demo"></span><button class="theme-btn" type="button" id="refresh">Actualitza</button><button class="theme-btn" id="themeBtn" type="button">◐ Tema</button></div>
   </header>
 
   <div id="app"></div>
@@ -204,11 +210,13 @@ tbody tr:last-child td { border-bottom: 0; }
   <div class="foot">
     <span id="scoreFoot"></span><br>
     <b>PER:</b> preu dividit pel benefici per acció. El <b>PER (12 mesos)</b> usa el benefici dels últims quatre trimestres publicats; el <b>PER forward</b>, el benefici que els analistes esperen per als propers 12 mesos. Com més baix, més barata respecte al que guanya l'empresa.<br>
-    Dades de tancament diari i fonamentals de Yahoo Finance, actualitzades cada dia feiner després del tancament de Wall Street. Preus en dòlars. Eina de seguiment, no és un consell d'inversió.
+    Cotitzacions indicatives de Yahoo, Nasdaq o IEX, subjectes a retards. La variació es calcula respecte al tancament de referència. Les puntuacions provisionals utilitzen les mitjanes de l’últim tancament i una estimació de l’RSI. Les alertes només fan servir tancaments validats. Dades de tancament diari i fonamentals de Yahoo Finance, actualitzades cada dia feiner després del tancament de Wall Street. Preus en dòlars. Eina de seguiment, no és un consell d'inversió.
   </div>
 </div>
 
-<script>
+<script type="module">
+import {project,merge,phase} from "./market.mjs";
+import {yahoo,nasdaq} from "./scripts/providers.mjs";
 (() => {
   // ---------- tema
   const themeBtn = document.getElementById('themeBtn');
@@ -222,8 +230,8 @@ tbody tr:last-child td { border-bottom: 0; }
     if (state.data) renderChart();
   });
 
-  Chart.defaults.font.family = '"IBM Plex Sans", system-ui, sans-serif';
-  Chart.defaults.color = getComputedStyle(document.documentElement).getPropertyValue('--text-3').trim();
+  if(window.Chart) Chart.defaults.font.family = '"IBM Plex Sans", system-ui, sans-serif';
+  if(window.Chart) Chart.defaults.color = getComputedStyle(document.documentElement).getPropertyValue('--text-3').trim();
   const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
   const fmt = (v, d = 2) => v == null ? '—' : v.toLocaleString('ca-ES', { minimumFractionDigits: d, maximumFractionDigits: d });
   const pct = (v, d = 1) => v == null ? '—' : (v > 0 ? '+' : v < 0 ? '−' : '') + fmt(Math.abs(v), d) + '%';
@@ -252,9 +260,73 @@ tbody tr:last-child td { border-bottom: 0; }
   ];
 
   // ---------- dades
-  fetch('data/data.json?t=' + Date.now())
-    .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
-    .then(init)
+  const read=k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}};
+  const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+  const get=async url=>{
+    const r=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(12000)});
+    if(!r.ok) throw Error(r.status);
+    return r.json();
+  };
+  const raw='https://raw.githubusercontent.com/dddaviddd777/Radar-Tech/main/data/';
+  let history,book={},busy=false,timer,checked=0;
+  const stamp=t=>t.quote ? new Date(t.quote.time).toLocaleString('ca-ES',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}) : dLabel(t.date,true);
+  async function historyData(){
+    const saved=read('rt-history-v2');
+    const data=await get('data/data.json?t='+Date.now()).catch(()=>saved);
+    if(!data?.tickers?.length) throw Error('Històric buit');
+    if(saved?.updated>data.updated && !data.demo) return saved;
+    if(!data.demo) save('rt-history-v2',data);
+    return data;
+  }
+  function paint(full=false){
+    state.data={...history,tickers:history.tickers.map(t=>project(t,book[t.t],history))};
+    renderOffers(); renderTable();
+    if(full) renderChart(); else renderPrice(cur());
+  }
+  async function refresh(){
+    if(busy || document.hidden || history.demo) return;
+    busy=true;
+    const button=document.getElementById('refresh');
+    button.disabled=true; button.textContent='Consultant…';
+    try {
+      if(Date.now()-checked>900000){
+        const next=await historyData().catch(()=>null);
+        if(next && next.updated>history.updated && !next.demo){
+          history=next;
+          document.getElementById('updated').textContent='Històric generat el '+new Date(next.updated).toLocaleString('ca-ES');
+          paint(true);
+        }
+        checked=Date.now();
+      }
+      const symbols=history.tickers.map(t=>t.t);
+      const accept=x=>merge(book,x,symbols);
+      const requests=[raw+'quotes.json?t='+Date.now(),'data/quotes.json'];
+      const worker=document.querySelector('meta[name="quotes-api"]')?.content;
+      if(worker) requests.push(worker);
+      await Promise.allSettled(requests.map(url=>get(url).then(accept)));
+      if(phase(Date.now(),history.sessions)!=='Tancat'){
+        // Alguns navegadors o proveïdors bloquegen la consulta directa per CORS.
+        for(const provider of [yahoo,nasdaq]){
+          const pending=symbols.filter(t=>!(book[t]?.time>Date.now()-60000));
+          if(!pending.length) break;
+          const one=async t=>accept({[t]:await provider(t)});
+          try { await one(pending[0]); } catch { continue; }
+          await Promise.allSettled(pending.slice(1).map(one));
+        }
+      }
+      save('rt-book-v2',book);
+    } finally {
+      busy=false; button.disabled=false; button.textContent='Actualitza';
+      paint();
+    }
+  }
+  function poll(){
+    clearTimeout(timer);
+    refresh().catch(console.warn);
+    const mode=phase(Date.now(),history.sessions);
+    timer=setTimeout(poll,mode==='Sessió'?60000:Math.min(300000,60000*(5-new Date().getMinutes()%5)));
+  }
+  historyData().then(init)
     .catch(() => {
       document.getElementById('updated').textContent = '';
       document.getElementById('app').innerHTML = `<div class="panel empty"><h2>Encara no hi ha dades</h2>
@@ -263,11 +335,13 @@ tbody tr:last-child td { border-bottom: 0; }
     });
 
   function init(data) {
+    history=data; checked=Date.now();
+    if(!data.demo) merge(book,read('rt-book-v2'),data.tickers.map(t=>t.t));
     state.data = data;
     const byT = Object.fromEntries(data.tickers.map(t => [t.t, t]));
     if (!byT[state.ticker]) state.ticker = [...data.tickers].sort((a, b) => b.score - a.score)[0].t;
     const up = new Date(data.updated);
-    document.getElementById('updated').textContent = 'Actualitzat: ' + up.toLocaleString('ca-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    document.getElementById('updated').textContent = 'Històric generat el ' + up.toLocaleString('ca-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
     if (data.demo) document.getElementById('demo').innerHTML = '<span class="badge">Dades de prova</span>';
     const w = data.weights || { wma: 40, dd: 35, rsi: 25, pe: 0 };
     const pr = data.params || { wmaFar: 60, ddFull: 35, rsiLow: 30, rsiHigh: 70 };
@@ -293,7 +367,7 @@ tbody tr:last-child td { border-bottom: 0; }
             <button type="button" data-r="6M">6 mesos</button><button type="button" data-r="1A">1 any</button><button type="button" data-r="5A">5 anys</button>
           </div>
         </div>
-        <div class="legend" id="legend"></div>
+        <div id="quoteInfo" role="status"></div><div class="legend" id="legend"></div>
         <div class="chart-box"><canvas id="cv" aria-label="Gràfica de preu i mitjanes"></canvas></div>
         <div class="rsi-title" id="rsiTitle">RSI de 14 dies · per sota de 30 = sobrevenda, per sobre de 70 = sobrecompra</div>
         <div class="rsi-box" id="rsiBox"><canvas id="cvRsi" aria-label="Gràfica de l'RSI"></canvas></div>
@@ -308,7 +382,7 @@ tbody tr:last-child td { border-bottom: 0; }
           <thead><tr>
             <th data-k="t">Acció</th>
             <th data-k="price">Preu ($)</th>
-            <th data-k="chgPct" class="hide-sm">Avui</th>
+            <th data-k="chgPct" class="hide-sm">Variació</th>
             <th data-k="distWma">vs 200 setm.</th>
             <th data-k="drawdown" class="hide-sm">Des del màx.</th>
             <th data-k="rsi" class="hide-sm">RSI</th>
@@ -333,9 +407,10 @@ tbody tr:last-child td { border-bottom: 0; }
       renderTable();
     }));
 
-    renderOffers();
-    renderTable();
-    renderChart();
+    paint(true);
+    document.getElementById('refresh').onclick=poll;
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden){checked=0;poll()}});
+    if(!data.demo) poll();
   }
 
   function select(t) {
@@ -351,15 +426,15 @@ tbody tr:last-child td { border-bottom: 0; }
   function renderOffers() {
     const el = document.getElementById('offers');
     const th = state.data.thresholds;
-    const hits = state.data.tickers.filter(t => t.status === 'oferta' || (t.distWma != null && t.distWma <= th.wmaNear) || t.rsi < th.rsi)
+    const hits = state.data.tickers.filter(t => !t.stale && (t.status === 'oferta' || (t.distWma != null && t.distWma <= th.wmaNear) || t.rsi < th.rsi))
       .sort((a, b) => b.score - a.score);
     if (!hits.length) {
-      el.innerHTML = `<span class="label">${statusPill('alt')}</span><span class="none">Avui cap acció no és en zona d'oferta. Cap senyal de compra destacat.</span>`;
+      el.innerHTML = `<span class="label">Radar</span><span class="none">Cap senyal amb dades verificades. Les dades antigues queden excloses.</span>`;
       return;
     }
-    el.innerHTML = `<span class="label">Senyals d'avui</span>` + hits.map(t => {
+    el.innerHTML = `<span class="label">Senyals · * provisional</span>` + hits.map(t => {
       const why = [];
-      if (t.status === 'oferta') why.push(`${t.score}/100`);
+      if (t.status === 'oferta') why.push(`${t.score}/100${t.quote?"*":""}`);
       if (t.distWma != null && t.distWma <= th.wmaNear) why.push(t.distWma < 0 ? 'sota 200 setm.' : 'prop 200 setm.');
       if (t.rsi < th.rsi) why.push('RSI ' + Math.round(t.rsi));
       return `<button class="chip" type="button" data-t="${t.t}"><span style="color:var(--good)" aria-hidden="true">●</span><b>${t.t}</b> ${why.join(' · ')}</button>`;
@@ -371,6 +446,7 @@ tbody tr:last-child td { border-bottom: 0; }
     const { key, dir } = state.sort;
     const order = { oferta: 2, vigilar: 1, alt: 0 };
     const rows = [...state.data.tickers].sort((a, b) => {
+      if(['score','status'].includes(key) && a.stale!==b.stale) return Number(a.stale)-Number(b.stale);
       let x = a[key], y = b[key];
       if (key === 'status') { x = order[x]; y = order[y]; }
       if (typeof x === 'string') return dir * x.localeCompare(y);
@@ -383,16 +459,16 @@ tbody tr:last-child td { border-bottom: 0; }
     });
     document.getElementById('tb').innerHTML = rows.map(t => `
       <tr data-t="${t.t}" class="${t.t === state.ticker ? 'sel' : ''}">
-        <td><span class="tk">${t.t}</span>${t.stale ? ' <span class="stale" title="No s\'ha pogut actualitzar avui">· antic</span>' : ''}<span class="nm">${t.name}</span></td>
-        <td class="num">${fmt(t.price)}</td>
+        <td><span class="tk">${t.t}</span><span class="nm">${t.name}</span></td>
+        <td class="num">${fmt(t.price)}<span class="stamp" data-q="${t.quality}">${stamp(t)} · ${t.quality}</span></td>
         <td class="num hide-sm ${t.chgPct > 0 ? 'up' : t.chgPct < 0 ? 'down' : ''}">${pct(t.chgPct, 2)}</td>
         <td class="num">${pct(t.distWma)}</td>
         <td class="num hide-sm">${t.drawdown > 0.05 ? '−' + fmt(t.drawdown, 1) + '%' : '0%'}</td>
         <td class="num hide-sm">${fmt(t.rsi, 0)}</td>
         <td class="num hide-sm">${fmt(t.fwdPE, 1)}</td>
         <td class="num hide-sm ${t.peVsHist == null ? '' : t.peVsHist <= -15 ? 'up' : t.peVsHist >= 15 ? 'down' : ''}">${pct(t.peVsHist, 0)}</td>
-        <td><span class="scorebar"><span class="bar"><i style="width:${t.score}%;${t.status === 'oferta' ? 'background:var(--good)' : t.status === 'vigilar' ? 'background:var(--warn)' : ''}"></i></span><span class="num">${t.score}</span></span></td>
-        <td class="hide-sm">${statusPill(t.status)}</td>
+        <td>${t.stale?"—":`<span class="scorebar"><span class="bar"><i style="width:${t.score}%;${t.status === 'oferta' ? 'background:var(--good)' : t.status === 'vigilar' ? 'background:var(--warn)' : ''}"></i></span><span class="num">${t.score}${t.quote?"*":""}</span></span>`}</td>
+        <td class="hide-sm">${t.stale?"—":statusPill(t.status)}</td>
       </tr>`).join('');
     document.querySelectorAll('#tb tr').forEach(tr => tr.addEventListener('click', () => {
       select(tr.dataset.t);
@@ -409,11 +485,26 @@ tbody tr:last-child td { border-bottom: 0; }
     const t = cur();
     if (!t) return;
     document.getElementById('pick').value = t.t;
+    renderPrice(t);
+    if(!window.Chart) return;
+    renderGraphs(t);
+  }
+  function renderPrice(t){
     document.getElementById('px').textContent = fmt(t.price) + ' $';
     const chg = document.getElementById('pxchg');
-    chg.textContent = pct(t.chgPct, 2) + ' avui';
+    chg.textContent = pct(t.chgPct, 2);
     chg.className = 'chg num ' + (t.chgPct > 0 ? 'up' : t.chgPct < 0 ? 'down' : '');
-    document.getElementById('pxst').innerHTML = statusPill(t.status);
+    document.getElementById('pxst').innerHTML = t.stale ? '' : statusPill(t.status);
+    const q=t.quote;
+    document.getElementById('quoteInfo').innerHTML=`
+      <b data-q="${t.quality}">${t.quality}</b> · ${stamp(t)} · ${q?t.trade+' · '+q.source:'Tancament · Yahoo'} · Mercat: ${t.market}
+      <br>Referència: ${fmt(t.prev)} $ · Mín. / màx. sessió: ${fmt(q?.low)} / ${fmt(q?.high)} $
+      <br>Gràfics i mitjanes: tancament del ${dLabel(t.date,true)} · ${fmt(t.close)} $
+      ${t.historyLate?' · Històric pendent d’actualitzar':''}
+      ${t.stale?' · Senyals suspesos':q?' · Puntuació provisional':''}`;
+    renderStats(t);
+  }
+  function renderGraphs(t){
     document.querySelectorAll('#range button').forEach(b => b.classList.toggle('on', b.dataset.r === state.range));
 
     const weekly = state.range === '5A';
@@ -566,7 +657,8 @@ tbody tr:last-child td { border-bottom: 0; }
       });
     }
 
-    // fitxa
+  }
+  function renderStats(t){
     const days = t.nextEarnings ? Math.round((new Date(t.nextEarnings + 'T12:00') - new Date()) / 864e5) : null;
     const fundStats = [
       ['PER forward', fmt(t.fwdPE, 1), t.pe != null ? `PER 12 mesos: ${fmt(t.pe, 1)}` : 'PER 12 mesos: sense dades (pèrdues)'],
@@ -583,6 +675,7 @@ tbody tr:last-child td { border-bottom: 0; }
       ['Mitjanes 50 / 200 dies', `${fmt(t.sma50, 0)} / ${fmt(t.sma200, 0)}`, t.sma50 > t.sma200 ? 'Tendència alcista (50 > 200)' : 'Tendència baixista (50 < 200)'],
     ].map(([k, v, h]) => `<div class="stat"><div class="k">${k}</div><div class="v num">${v}</div><div class="h">${h}</div></div>`).join('');
 
+    if(t.stale){ document.getElementById('explain').textContent='Puntuació no disponible fins que es verifiquin les dades.'; return; }
     const p = t.parts, w = state.data.weights || { wma: 40, dd: 35, rsi: 25, pe: 0 };
     const comps = [
       ['wma', '--s-wma', 'Mitjana 200 setm.'],
@@ -591,7 +684,7 @@ tbody tr:last-child td { border-bottom: 0; }
       ['pe', '--s-pe', 'PER vs habitual'],
     ].filter(([k]) => w[k]);
     document.getElementById('explain').innerHTML = `
-      <b style="color:var(--text)">Puntuació d'oferta: <span class="num">${t.score}</span>/100</b>
+      <b style="color:var(--text)">Puntuació d'oferta${t.quote?' provisional':''}: <span class="num">${t.score}</span>/100</b>
       <div class="parts" role="img" aria-label="Desglossament de la puntuació">
         ${comps.map(([k, c]) => `<span style="width:${p[k] ?? 0}%;background:var(${c})"></span>`).join('')}
       </div>

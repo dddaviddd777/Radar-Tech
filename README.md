@@ -8,9 +8,17 @@ Dashboard per seguir cada dia les grans tecnològiques (NVDA, GOOGL, MSFT, AAPL,
 - Puntuació d'oferta de 0 a 100 i semàfor (Oferta / Vigilar / Preu alt)
 - Notificació al mòbil quan una acció entra en zona d'oferta
 
+## Cotitzacions i qualitat
+
+La web consulta immediatament i cada 60 segons en sessió, cada cinc minuts fora de sessió i quan torna al primer pla. Això no garanteix dades en temps real. GitHub Actions intenta recollir Yahoo i Nasdaq cada cinc minuts durant la franja ampliada. Els horaris de GitHub poden patir retards. El navegador consulta la còpia del repositori i la de Pages, i intenta consultar directament els proveïdors quan CORS ho permet. Es conserva el registre vàlid més recent per símbol, amb hora de la font. Si la font és una barra de minut, l’hora correspon a la barra.
+
+Per activar IEX, configura els secrets de GitHub Actions APCA_API_KEY_ID i APCA_API_SECRET_KEY. Per servir consultes a demanda desplega worker.mjs amb npx wrangler deploy i posa l’URL HTTPS acabada en /quotes al meta quotes-api d’index.html. Per usar IEX al Worker configura els mateixos secrets amb wrangler secret put. No incloguis claus a la web. Verifica els permisos de redistribució del proveïdor abans d’activar-lo públicament.
+
+Durant la sessió una cotització de més de 3 minuts passa a amb retard (7 minuts en premercat o postmercat). A partir de més de 20 minuts es considera desactualitzada. Només s’inclouen senyals amb dades recents i històric complet. Fora d’horari es prioritza el tancament verificat. La puntuació intradia és orientativa, usa l’última mitjana confirmada, un RSI provisional i el PER ajustat al preu. Els gràfics i les alertes són de tancament. El calendari XNYS inclou festius i tancaments anticipats. Proves locals amb node tests/market.mjs.
+
 ## Com funciona
 
-Cada dia feiner, després del tancament de Wall Street, GitHub executa `scripts/update.py`: descarrega les cotitzacions, calcula els indicadors, desa `data/data.json` i torna a publicar la pàgina. No cal cap clau d'API ni tenir l'ordinador encès.
+Cada dia feiner, amb diverses comprovacions al voltant del tancament de Wall Street, GitHub executa `scripts/update.py`: descarrega les cotitzacions, calcula els indicadors, desa `data/data.json` i torna a publicar la pàgina. No cal cap clau d'API ni tenir l'ordinador encès.
 
 ## Posar-ho en marxa (una sola vegada)
 
