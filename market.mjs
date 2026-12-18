@@ -17,7 +17,7 @@ export function merge(book, incoming, symbols, now=Date.now()) {
     const q = incoming?.[t];
     if (!q || !['Yahoo','Nasdaq','Alpaca IEX'].includes(q.source) ||
         !Number.isFinite(q.price) || q.price<=0 || !Number.isSafeInteger(q.time) ||
-        q.time>now+30000 || q.time<now-7*86400000 || q.time <= (book[t]?.time||0)) continue;
+        q.time>now+30000 || q.time <= (book[t]?.time||0)) continue;
     book[t]={time:q.time,price:q.price,source:q.source};
     for (const k of ['prev','low','high']) if(Number.isFinite(q[k]) && q[k]>0) book[t][k]=q[k];
   }
@@ -59,7 +59,8 @@ export function project(base,q,data,now=Date.now()) {
   if(t.pe && t.peMed) t.peVsHist=100*(t.pe/t.peMed-1);
   // RSI provisional de Wilder sobre els tancaments disponibles.
   const c=base.daily.c;
-  if(valid && c.length>15 && base.date<ny(q.time).day) {
+  const prior=dates.filter(d=>d<ny(q.time).day).at(-1);
+  if(!base.stale && c.length>15 && base.date===prior) {
     let g=0,l=0;
     for(let i=1;i<=c.length;i++){
       const delta=(i===c.length?t.price:c[i])-c[i-1];

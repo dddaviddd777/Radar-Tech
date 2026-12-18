@@ -273,7 +273,10 @@ import {yahoo,nasdaq} from "./scripts/providers.mjs";
   const stamp=t=>t.quote ? new Date(t.quote.time).toLocaleString('ca-ES',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}) : dLabel(t.date,true);
   async function historyData(){
     const saved=read('rt-history-v2');
-    const data=await get('data/data.json?t='+Date.now()).catch(()=>saved);
+    const path='data.json?t='+Date.now();
+    const results=await Promise.allSettled([get('data/'+path),get(raw+path)]);
+    const data=results.map(r=>r.value).filter(d=>d?.tickers?.length && d.updated)
+      .sort((a,b)=>b.updated.localeCompare(a.updated))[0] || saved;
     if(!data?.tickers?.length) throw Error('Històric buit');
     if(saved?.updated>data.updated && !data.demo) return saved;
     if(!data.demo) save('rt-history-v2',data);
@@ -302,7 +305,7 @@ import {yahoo,nasdaq} from "./scripts/providers.mjs";
       }
       const symbols=history.tickers.map(t=>t.t);
       const accept=x=>merge(book,x,symbols);
-      const requests=[raw+'quotes.json?t='+Date.now(),'data/quotes.json'];
+      const requests=[raw+'quotes.json?t='+Date.now(),'data/quotes.json?t='+Date.now()];
       const worker=document.querySelector('meta[name="quotes-api"]')?.content;
       if(worker) requests.push(worker);
       await Promise.allSettled(requests.map(url=>get(url).then(accept)));
@@ -312,8 +315,8 @@ import {yahoo,nasdaq} from "./scripts/providers.mjs";
           const pending=symbols.filter(t=>!(book[t]?.time>Date.now()-60000));
           if(!pending.length) break;
           const one=async t=>accept({[t]:await provider(t)});
-          try { await one(pending[0]); } catch { continue; }
-          await Promise.allSettled(pending.slice(1).map(one));
+          const probes=await Promise.allSettled(pending.slice(0,2).map(one));
+          if(probes.some(r=>r.status==='fulfilled')) await Promise.allSettled(pending.slice(2).map(one));
         }
       }
       save('rt-book-v2',book);
@@ -410,7 +413,7 @@ import {yahoo,nasdaq} from "./scripts/providers.mjs";
     }));
 
     paint(true);
-    document.getElementById('refresh').onclick=poll;
+    document.getElementById('refresh').onclick=()=>{checked=0;poll()};
     document.addEventListener('visibilitychange',()=>{if(!document.hidden){checked=0;poll()}});
     if(!data.demo) poll();
   }
@@ -428,19 +431,19 @@ import {yahoo,nasdaq} from "./scripts/providers.mjs";
   function renderOffers() {
     const el = document.getElementById('offers');
     const th = state.data.thresholds;
-    const hits = state.data.tickers.filter(t => !t.stale && (t.status === 'oferta' || (t.distWma != null && t.distWma <= th.wmaNear) || t.rsi < th.rsi))
+    const hits = state.data.tickers.filter(t => (t.status === 'oferta' || (t.distWma != null && t.distWma <= th.wmaNear) || t.rsi < th.rsi))
       .sort((a, b) => b.score - a.score);
     const ranking=!hits.length;
-    const rows=ranking ? [...state.data.tickers].sort((a,b)=>Number(a.stale)-Number(b.stale)||b.score-a.score).slice(0,3) : hits;
+    const rows=ranking ? [...state.data.tickers].sort((a,b)=>b.score-a.score).slice(0,3) : hits;
     el.innerHTML = '<span class="label">'+(ranking?'Sense senyals · millors puntuacions':'Senyals')+'</span>' + rows.map(t => {
       const why = [];
       if (ranking || t.status === 'oferta') why.push(t.score+'/100');
       if (!ranking && t.distWma != null && t.distWma <= th.wmaNear) why.push(t.distWma < 0 ? 'sota 200 setm.' : 'prop 200 setm.');
       if (!ranking && t.rsi < th.rsi) why.push('RSI ' + Math.round(t.rsi));
-      if(t.stale) why.push('referència del '+stamp(t));
+      if(t.stale) why.push('preu del '+stamp(t));
       else if(t.quality==='Amb retard') why.push('fa '+t.ageMinutes+' min');
       else if(t.quote) why.push('provisional');
-      return `<button class="chip" type="button" data-t="${t.t}"><span style="color:var(${ranking?"--text-3":t.quality==="Amb retard"?"--warn":"--good"})" aria-hidden="true">●</span><b>${t.t}</b> ${why.join(' · ')}</button>`;
+      return `<button class="chip" type="button" data-t="${t.t}"><span style="color:var(${ranking?"--text-3":(t.stale||t.quality==="Amb retard")?"--warn":"--good"})" aria-hidden="true">●</span><b>${t.t}</b> ${why.join(' · ')}</button>`;
     }).join('');
     el.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => { select(c.dataset.t); document.getElementById('pick').scrollIntoView({ behavior: 'smooth', block: 'center' }); }));
   }
@@ -470,7 +473,7 @@ import {yahoo,nasdaq} from "./scripts/providers.mjs";
         <td class="num hide-sm">${fmt(t.fwdPE, 1)}</td>
         <td class="num hide-sm ${t.peVsHist == null ? '' : t.peVsHist <= -15 ? 'up' : t.peVsHist >= 15 ? 'down' : ''}">${pct(t.peVsHist, 0)}</td>
         <td><span class="scorebar"><span class="bar"><i style="width:${t.score}%;${t.status === 'oferta' ? 'background:var(--good)' : t.status === 'vigilar' ? 'background:var(--warn)' : ''}"></i></span><span class="num">${t.score}${t.quote?"*":""}</span></span></td>
-        <td class="hide-sm">${t.stale?"Referència":statusPill(t.status)}</td>
+        <td class="hide-sm">${statusPill(t.status)}</td>
       </tr>`).join('');
     document.querySelectorAll('#tb tr').forEach(tr => tr.addEventListener('click', () => {
       select(tr.dataset.t);
@@ -496,14 +499,14 @@ import {yahoo,nasdaq} from "./scripts/providers.mjs";
     const chg = document.getElementById('pxchg');
     chg.textContent = pct(t.chgPct, 2);
     chg.className = 'chg num ' + (t.chgPct > 0 ? 'up' : t.chgPct < 0 ? 'down' : '');
-    document.getElementById('pxst').innerHTML = t.stale ? 'Referència' : statusPill(t.status);
+    document.getElementById('pxst').innerHTML = statusPill(t.status);
     const q=t.quote;
     document.getElementById('quoteInfo').innerHTML=`
       <b data-q="${t.quality}">${quality(t)}</b> · ${stamp(t)} · ${q?t.trade+' · '+q.source:'Tancament · Yahoo'} · Mercat: ${t.market}
       <br>Referència: ${fmt(t.prev)} $ · Mín. / màx. sessió: ${fmt(q?.low)} / ${fmt(q?.high)} $
       <br>Gràfics i mitjanes: tancament del ${dLabel(t.date,true)} · ${fmt(t.close)} $
       ${t.historyLate?' · Històric pendent d’actualitzar':''}
-      ${t.stale?' · Indicadors orientatius, fora dels senyals':q?' · Puntuació provisional':''}`;
+      ${t.stale?' · Senyals orientatius amb l’últim preu disponible':q?' · Puntuació provisional':''}`;
     renderStats(t);
   }
   function renderGraphs(t){
@@ -685,7 +688,7 @@ import {yahoo,nasdaq} from "./scripts/providers.mjs";
       ['pe', '--s-pe', 'PER vs habitual'],
     ].filter(([k]) => w[k]);
     document.getElementById('explain').innerHTML = `
-      <b style="color:var(--text)">Puntuació d'oferta${t.stale?' de referència':t.quote?' provisional':''}: <span class="num">${t.score}</span>/100</b>
+      <b style="color:var(--text)">Puntuació d'oferta${t.stale?' orientativa':t.quote?' provisional':''}: <span class="num">${t.score}</span>/100</b>
       <div class="parts" role="img" aria-label="Desglossament de la puntuació">
         ${comps.map(([k, c]) => `<span style="width:${p[k] ?? 0}%;background:var(${c})"></span>`).join('')}
       </div>

@@ -42,4 +42,8 @@ const original=globalThis.fetch;
 globalThis.fetch=async()=>{throw Error('offline')};
 assert.equal((await collect(['NVDA'],{},book)).NVDA.price,139.02);
 globalThis.fetch=original;
+const late=project(latest,q,data,ms('2026-12-18T21:56Z'));
+assert.equal(late.stale,true);
+for(const k of ['price','score','rsi','status']) assert.equal(late[k],good[k]);
+assert.equal(project(latest,q,data,ms('2026-12-19T15:00Z')).price,q.price);
 console.log('Radar Tech OK');
