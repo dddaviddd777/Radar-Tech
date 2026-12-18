@@ -1,7 +1,7 @@
 {
  "NVDA": {
   "oferta": true,
-  "wma": true,
+  "wma": false,
   "rsi": false
  },
  "GOOGL": {
@@ -11,8 +11,8 @@
  },
  "MSFT": {
   "oferta": true,
-  "wma": true,
-  "rsi": true
+  "wma": false,
+  "rsi": false
  },
  "AAPL": {
   "oferta": false,
@@ -52,6 +52,26 @@
  "TSLA": {
   "oferta": false,
   "wma": false,
+  "rsi": false
+ },
+ "MU": {
+  "oferta": false,
+  "wma": false,
+  "rsi": false
+ },
+ "QCOM": {
+  "oferta": false,
+  "wma": false,
+  "rsi": false
+ },
+ "INTC": {
+  "oferta": false,
+  "wma": false,
+  "rsi": false
+ },
+ "ADBE": {
+  "oferta": true,
+  "wma": true,
   "rsi": false
  }
 }
