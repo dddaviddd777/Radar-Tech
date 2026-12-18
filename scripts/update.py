@@ -44,6 +44,10 @@ TICKERS = {
     "ASML": "ASML",
     "AMD": "AMD",
     "TSLA": "Tesla",
+    "MU": "Micron Technology",
+    "QCOM": "Qualcomm",
+    "INTC": "Intel",
+    "ADBE": "Adobe",
 }
 
 # Puntuació d'oferta (0-100). Pesos de cada component (han de sumar 100):

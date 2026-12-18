@@ -18,7 +18,14 @@ const good=project(latest,q,data,now);
 assert.equal(good.stale,false);
 assert.ok(good.score>=0 && good.score<=100);
 assert.equal(project(latest,q,data,now+600000).quality,'Amb retard');
-assert.equal(project(latest,q,data,now+1800000).stale,true);
+for (const minutes of [4,5,15,29,30]) {
+  const delayed=project(latest,q,data,now+minutes*60000);
+  assert.equal(delayed.stale,false);
+  assert.equal(delayed.quality,'Amb retard');
+  assert.equal(delayed.score,good.score);
+  assert.equal(delayed.ageMinutes,minutes);
+}
+assert.equal(project(latest,q,data,now+1801000).stale,true);
 assert.equal(project(latest,null,data,now).stale,true);
 assert.equal(phase(ms('2026-12-18T11:00Z'),sessions),'Premercat');
 assert.equal(phase(ms('2026-12-18T22:00Z'),sessions),'Postmercat');

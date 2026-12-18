@@ -269,6 +269,7 @@ import {yahoo,nasdaq} from "./scripts/providers.mjs";
   };
   const raw='https://raw.githubusercontent.com/dddaviddd777/Radar-Tech/main/data/';
   let history,book={},busy=false,timer,checked=0;
+  const quality=t=>t.quality==='Amb retard' ? 'Amb retard · '+t.ageMinutes+' min' : t.quality;
   const stamp=t=>t.quote ? new Date(t.quote.time).toLocaleString('ca-ES',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}) : dLabel(t.date,true);
   async function historyData(){
     const saved=read('rt-history-v2');
@@ -292,6 +293,7 @@ import {yahoo,nasdaq} from "./scripts/providers.mjs";
       if(Date.now()-checked>900000){
         const next=await historyData().catch(()=>null);
         if(next && next.updated>history.updated && !next.demo){
+          if(next.tickers.map(t=>t.t).join()!==history.tickers.map(t=>t.t).join()){ location.reload(); return; }
           history=next;
           document.getElementById('updated').textContent='Històric generat el '+new Date(next.updated).toLocaleString('ca-ES');
           paint(true);
@@ -377,7 +379,7 @@ import {yahoo,nasdaq} from "./scripts/providers.mjs";
         <div class="score-explain" id="explain"></div>
       </section>
       <section class="panel table-panel">
-        <div class="th-head"><h2>Totes les accions</h2><span class="hint">Toca una fila per veure-la a la gràfica · toca una columna per ordenar</span></div>
+        <div class="th-head"><h2>Totes les accions</h2><span class="hint">* Puntuació provisional · Toca una fila per veure-la a la gràfica · toca una columna per ordenar</span></div>
         <div class="tbl-scroll"><table>
           <thead><tr>
             <th data-k="t">Acció</th>
@@ -428,16 +430,17 @@ import {yahoo,nasdaq} from "./scripts/providers.mjs";
     const th = state.data.thresholds;
     const hits = state.data.tickers.filter(t => !t.stale && (t.status === 'oferta' || (t.distWma != null && t.distWma <= th.wmaNear) || t.rsi < th.rsi))
       .sort((a, b) => b.score - a.score);
-    if (!hits.length) {
-      el.innerHTML = `<span class="label">Radar</span><span class="none">Cap senyal amb dades verificades. Les dades antigues queden excloses.</span>`;
-      return;
-    }
-    el.innerHTML = `<span class="label">Senyals · * provisional</span>` + hits.map(t => {
+    const ranking=!hits.length;
+    const rows=ranking ? [...state.data.tickers].sort((a,b)=>Number(a.stale)-Number(b.stale)||b.score-a.score).slice(0,3) : hits;
+    el.innerHTML = '<span class="label">'+(ranking?'Sense senyals · millors puntuacions':'Senyals')+'</span>' + rows.map(t => {
       const why = [];
-      if (t.status === 'oferta') why.push(`${t.score}/100${t.quote?"*":""}`);
-      if (t.distWma != null && t.distWma <= th.wmaNear) why.push(t.distWma < 0 ? 'sota 200 setm.' : 'prop 200 setm.');
-      if (t.rsi < th.rsi) why.push('RSI ' + Math.round(t.rsi));
-      return `<button class="chip" type="button" data-t="${t.t}"><span style="color:var(--good)" aria-hidden="true">●</span><b>${t.t}</b> ${why.join(' · ')}</button>`;
+      if (ranking || t.status === 'oferta') why.push(t.score+'/100');
+      if (!ranking && t.distWma != null && t.distWma <= th.wmaNear) why.push(t.distWma < 0 ? 'sota 200 setm.' : 'prop 200 setm.');
+      if (!ranking && t.rsi < th.rsi) why.push('RSI ' + Math.round(t.rsi));
+      if(t.stale) why.push('referència del '+stamp(t));
+      else if(t.quality==='Amb retard') why.push('fa '+t.ageMinutes+' min');
+      else if(t.quote) why.push('provisional');
+      return `<button class="chip" type="button" data-t="${t.t}"><span style="color:var(${ranking?"--text-3":t.quality==="Amb retard"?"--warn":"--good"})" aria-hidden="true">●</span><b>${t.t}</b> ${why.join(' · ')}</button>`;
     }).join('');
     el.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => { select(c.dataset.t); document.getElementById('pick').scrollIntoView({ behavior: 'smooth', block: 'center' }); }));
   }
@@ -446,7 +449,6 @@ import {yahoo,nasdaq} from "./scripts/providers.mjs";
     const { key, dir } = state.sort;
     const order = { oferta: 2, vigilar: 1, alt: 0 };
     const rows = [...state.data.tickers].sort((a, b) => {
-      if(['score','status'].includes(key) && a.stale!==b.stale) return Number(a.stale)-Number(b.stale);
       let x = a[key], y = b[key];
       if (key === 'status') { x = order[x]; y = order[y]; }
       if (typeof x === 'string') return dir * x.localeCompare(y);
@@ -460,15 +462,15 @@ import {yahoo,nasdaq} from "./scripts/providers.mjs";
     document.getElementById('tb').innerHTML = rows.map(t => `
       <tr data-t="${t.t}" class="${t.t === state.ticker ? 'sel' : ''}">
         <td><span class="tk">${t.t}</span><span class="nm">${t.name}</span></td>
-        <td class="num">${fmt(t.price)}<span class="stamp" data-q="${t.quality}">${stamp(t)} · ${t.quality}</span></td>
+        <td class="num">${fmt(t.price)}<span class="stamp" data-q="${t.quality}">${stamp(t)} · ${quality(t)}</span></td>
         <td class="num hide-sm ${t.chgPct > 0 ? 'up' : t.chgPct < 0 ? 'down' : ''}">${pct(t.chgPct, 2)}</td>
         <td class="num">${pct(t.distWma)}</td>
         <td class="num hide-sm">${t.drawdown > 0.05 ? '−' + fmt(t.drawdown, 1) + '%' : '0%'}</td>
         <td class="num hide-sm">${fmt(t.rsi, 0)}</td>
         <td class="num hide-sm">${fmt(t.fwdPE, 1)}</td>
         <td class="num hide-sm ${t.peVsHist == null ? '' : t.peVsHist <= -15 ? 'up' : t.peVsHist >= 15 ? 'down' : ''}">${pct(t.peVsHist, 0)}</td>
-        <td>${t.stale?"—":`<span class="scorebar"><span class="bar"><i style="width:${t.score}%;${t.status === 'oferta' ? 'background:var(--good)' : t.status === 'vigilar' ? 'background:var(--warn)' : ''}"></i></span><span class="num">${t.score}${t.quote?"*":""}</span></span>`}</td>
-        <td class="hide-sm">${t.stale?"—":statusPill(t.status)}</td>
+        <td><span class="scorebar"><span class="bar"><i style="width:${t.score}%;${t.status === 'oferta' ? 'background:var(--good)' : t.status === 'vigilar' ? 'background:var(--warn)' : ''}"></i></span><span class="num">${t.score}${t.quote?"*":""}</span></span></td>
+        <td class="hide-sm">${t.stale?"Referència":statusPill(t.status)}</td>
       </tr>`).join('');
     document.querySelectorAll('#tb tr').forEach(tr => tr.addEventListener('click', () => {
       select(tr.dataset.t);
@@ -494,14 +496,14 @@ import {yahoo,nasdaq} from "./scripts/providers.mjs";
     const chg = document.getElementById('pxchg');
     chg.textContent = pct(t.chgPct, 2);
     chg.className = 'chg num ' + (t.chgPct > 0 ? 'up' : t.chgPct < 0 ? 'down' : '');
-    document.getElementById('pxst').innerHTML = t.stale ? '' : statusPill(t.status);
+    document.getElementById('pxst').innerHTML = t.stale ? 'Referència' : statusPill(t.status);
     const q=t.quote;
     document.getElementById('quoteInfo').innerHTML=`
-      <b data-q="${t.quality}">${t.quality}</b> · ${stamp(t)} · ${q?t.trade+' · '+q.source:'Tancament · Yahoo'} · Mercat: ${t.market}
+      <b data-q="${t.quality}">${quality(t)}</b> · ${stamp(t)} · ${q?t.trade+' · '+q.source:'Tancament · Yahoo'} · Mercat: ${t.market}
       <br>Referència: ${fmt(t.prev)} $ · Mín. / màx. sessió: ${fmt(q?.low)} / ${fmt(q?.high)} $
       <br>Gràfics i mitjanes: tancament del ${dLabel(t.date,true)} · ${fmt(t.close)} $
       ${t.historyLate?' · Històric pendent d’actualitzar':''}
-      ${t.stale?' · Senyals suspesos':q?' · Puntuació provisional':''}`;
+      ${t.stale?' · Indicadors orientatius, fora dels senyals':q?' · Puntuació provisional':''}`;
     renderStats(t);
   }
   function renderGraphs(t){
@@ -675,7 +677,6 @@ import {yahoo,nasdaq} from "./scripts/providers.mjs";
       ['Mitjanes 50 / 200 dies', `${fmt(t.sma50, 0)} / ${fmt(t.sma200, 0)}`, t.sma50 > t.sma200 ? 'Tendència alcista (50 > 200)' : 'Tendència baixista (50 < 200)'],
     ].map(([k, v, h]) => `<div class="stat"><div class="k">${k}</div><div class="v num">${v}</div><div class="h">${h}</div></div>`).join('');
 
-    if(t.stale){ document.getElementById('explain').textContent='Puntuació no disponible fins que es verifiquin les dades.'; return; }
     const p = t.parts, w = state.data.weights || { wma: 40, dd: 35, rsi: 25, pe: 0 };
     const comps = [
       ['wma', '--s-wma', 'Mitjana 200 setm.'],
@@ -684,7 +685,7 @@ import {yahoo,nasdaq} from "./scripts/providers.mjs";
       ['pe', '--s-pe', 'PER vs habitual'],
     ].filter(([k]) => w[k]);
     document.getElementById('explain').innerHTML = `
-      <b style="color:var(--text)">Puntuació d'oferta${t.quote?' provisional':''}: <span class="num">${t.score}</span>/100</b>
+      <b style="color:var(--text)">Puntuació d'oferta${t.stale?' de referència':t.quote?' provisional':''}: <span class="num">${t.score}</span>/100</b>
       <div class="parts" role="img" aria-label="Desglossament de la puntuació">
         ${comps.map(([k, c]) => `<span style="width:${p[k] ?? 0}%;background:var(${c})"></span>`).join('')}
       </div>

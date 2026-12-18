@@ -39,8 +39,9 @@ export function project(base,q,data,now=Date.now()) {
   const fresh=same && age<=(active==='Sessió'?3:7);
   t.market=dates.at(-1)>=today?' '+active:'Calendari pendent';
   t.quality=active==='Tancat' && valid && !use ? 'Tancament' :
-    fresh ? 'Recent' : same && age<=20 ? 'Amb retard' : 'Desactualitzada';
-  t.stale=!valid || !['Tancament','Recent'].includes(t.quality);
+    fresh ? 'Recent' : same && age<=30 ? 'Amb retard' : 'Desactualitzada';
+  t.stale=!valid || t.quality==='Desactualitzada';
+  t.ageMinutes=use ? Math.max(0,Math.floor(age)) : null;
   t.historyLate=!valid;
   t.prev=base.daily.c.at(-2);
   if (!use) return t;

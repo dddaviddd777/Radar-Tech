@@ -1,5 +1,5 @@
 import {collect} from './scripts/providers.mjs';
-const symbols='NVDA GOOGL MSFT AAPL AMZN META AVGO TSM ASML AMD TSLA'.split(' ');
+const symbols='NVDA GOOGL MSFT AAPL AMZN META AVGO TSM ASML AMD TSLA MU QCOM INTC ADBE'.split(' ');
 export default {
   async fetch(request,env,ctx){
     if(request.method!=='GET'||new URL(request.url).pathname!=='/quotes') return new Response(null,{status:404});

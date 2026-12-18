@@ -1,6 +1,6 @@
 # Radar Tech
 
-Dashboard per seguir cada dia les grans tecnològiques (NVDA, GOOGL, MSFT, AAPL, AMZN, META, AVGO, TSM, ASML, AMD, TSLA) i veure quan cotitzen barates respecte al seu propi historial.
+Dashboard per seguir cada dia les grans tecnològiques (NVDA, GOOGL, MSFT, AAPL, AMZN, META, AVGO, TSM, ASML, AMD, TSLA, MU, QCOM, INTC, ADBE) i veure quan cotitzen barates respecte al seu propi historial.
 
 - Gràfica interactiva amb selector d'acció (6 mesos, 1 any, 5 anys)
 - Mitjana de 200 setmanes, mitjanes de 50 i 200 dies, RSI de 14 dies (cada línia es pot amagar o mostrar tocant-la a la llegenda)
@@ -14,7 +14,7 @@ La web consulta immediatament i cada 60 segons en sessió, cada cinc minuts fora
 
 Per activar IEX, configura els secrets de GitHub Actions APCA_API_KEY_ID i APCA_API_SECRET_KEY. Per servir consultes a demanda desplega worker.mjs amb npx wrangler deploy i posa l’URL HTTPS acabada en /quotes al meta quotes-api d’index.html. Per usar IEX al Worker configura els mateixos secrets amb wrangler secret put. No incloguis claus a la web. Verifica els permisos de redistribució del proveïdor abans d’activar-lo públicament.
 
-Durant la sessió una cotització de més de 3 minuts passa a amb retard (7 minuts en premercat o postmercat). A partir de més de 20 minuts es considera desactualitzada. Només s’inclouen senyals amb dades recents i històric complet. Fora d’horari es prioritza el tancament verificat. La puntuació intradia és orientativa, usa l’última mitjana confirmada, un RSI provisional i el PER ajustat al preu. Els gràfics i les alertes són de tancament. El calendari XNYS inclou festius i tancaments anticipats. Proves locals amb node tests/market.mjs.
+Durant la sessió una cotització de més de 3 minuts passa a amb retard (7 minuts en premercat o postmercat). Els senyals admeten fins a 30 minuts de retard amb històric complet. Si no n’hi ha, el radar mostra les tres puntuacions més altes com a referència. Amb dades més antigues es mantenen visibles els indicadors i la puntuació, marcats com a orientatius. Fora d’horari es prioritza el tancament verificat. La puntuació intradia és orientativa, usa l’última mitjana confirmada, un RSI provisional i el PER ajustat al preu. Els gràfics i les alertes són de tancament. El calendari XNYS inclou festius i tancaments anticipats. Proves locals amb node tests/market.mjs.
 
 ## Com funciona
 
