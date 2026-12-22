@@ -60,7 +60,7 @@
   "rsi": false
  },
  "QCOM": {
-  "oferta": false,
+  "oferta": true,
   "wma": false,
   "rsi": false
  },
